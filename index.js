@@ -2,18 +2,7 @@ $(function() {
 
     $('body').css('background-color', '#000');
 
-    // Flutter integration variables
-    var poolId = null;
-    var sessionId = null;
-    var authToken = null;
-    var gameStartTime = null;
-    var gameTimerDuration = 15; // Default timer duration in seconds
-    var apiServerUrl = 'https://api.metaninza.net'; // Default API server URL
-
-    // Session and submission state tracking
-    var sessionReady = false; // Track if session parameters are ready
-    var scoreSubmitting = false; // Track if score is being submitted
-    var scoreSubmissionComplete = false; // Track if score submission is complete
+    var gameTimerDuration = 30; // Default timer duration in seconds
     var gameOverMessage = 'GAME OVER'; // Message to display on game over screen
 
     var FPS = 60;
@@ -152,25 +141,8 @@ $(function() {
 
         TT = 1;
 
-        // Reset score submission state
-        scoreSubmitting = false;
-        scoreSubmissionComplete = false;
-        
-        // Update game over message
-        if (poolId && sessionId && authToken) {
-            gameOverMessage = 'Submitting score...';
-        } else {
-            gameOverMessage = 'GAME OVER';
-        }
-        
-        // Submit score to Flutter backend
-        submitScoreToFlutter();
+        gameOverMessage = 'GAME OVER';
 
-    };
-
-    // Detect if running inside a Flutter / embedded environment
-    var isFlutterEnv = function() {
-        return (window.parent && window.parent !== window) || window.flutter_inappwebview;
     };
 
     // Reset game state back to the homescreen
@@ -289,15 +261,11 @@ $(function() {
 
         o8.move = function() {
 
-            with(o8) {
+            o8.x = o8.cx + 1.5 * o8.rad8 * Math.cos(o8.a);
 
-                x = cx + 1.5 * rad8 * Math.cos(a);
+            o8.y = o8.cy + 0.7 * o8.rad8 * Math.sin(2 * o8.a);
 
-                y = cy + 0.7 * rad8 * Math.sin(2 * a);
-
-                a += d * 0.02;
-
-            };
+            o8.a += o8.d * 0.02;
 
             if (!died && p.c != o8.c && getDots(coord(p.x, p.y), coord(o8.x, o8.y)).d < p.r + o8.r) {
 
@@ -389,27 +357,23 @@ $(function() {
 
         part.move = function() {
 
-            with(part) {
+            part.vspd -= part.g;
 
-                vspd -= g;
+            part.x += part.hspd;
 
-                x += hspd;
+            part.y += part.vspd;
 
-                y += vspd;
+            if (part.x < 0 || part.x > W) {
 
-                if (x < 0 || x > W) {
+                part.hspd *= -1;
 
-                    hspd *= -1;
+            }
 
-                };
+            if (part.y < camY) {
 
-                if (y < camY) {
+                part.destroy();
 
-                    destroy();
-
-                };
-
-            };
+            }
 
         };
 
@@ -585,341 +549,7 @@ $(function() {
 
     $(window).on('resize orientationchange', resizeHandler);
 
-    // Get URL parameters for Flutter integration (fallback method)
-    function getUrlParameter(name) {
-        name = name.replace(/[\[]/, '\\[').replace(/[\]]/, '\\]');
-        var regex = new RegExp('[\\?&]' + name + '=([^&#]*)');
-        var results = regex.exec(location.search);
-        return results === null ? '' : decodeURIComponent(results[1].replace(/\+/g, ' '));
-    }
-
-    // Initialize Flutter parameters - priority: window.__GAME_SESSION__ > URL params > postMessage
-    function initFlutterParams() {
-        console.log('initFlutterParams called');
-        console.log('window.__GAME_SESSION__ exists:', !!window.__GAME_SESSION__);
-        if (window.__GAME_SESSION__) {
-            console.log('window.__GAME_SESSION__ content:', window.__GAME_SESSION__);
-        }
-        
-        // Request Flutter for parameters if not available
-        if (!window.__GAME_SESSION__ && !sessionId && !authToken) {
-            console.log('Requesting Flutter for session parameters...');
-            // Try to request via postMessage
-            if (window.parent && window.parent !== window) {
-                window.parent.postMessage({ type: 'requestSessionParams' }, '*');
-            } else if (window.flutter_inappwebview) {
-                window.flutter_inappwebview.callHandler('requestSessionParams');
-            }
-        }
-        
-        // First, try to get from window.__GAME_SESSION__ (Flutter InAppWebView injection)
-        if (window.__GAME_SESSION__) {
-            sessionId = window.__GAME_SESSION__.sessionId || window.__GAME_SESSION__.session_id;
-            authToken = window.__GAME_SESSION__.token || window.__GAME_SESSION__.authToken || window.__GAME_SESSION__.auth_token;
-            
-            console.log('Extracted from __GAME_SESSION__:', {
-                sessionId: sessionId,
-                authToken: authToken ? '***' : null
-            });
-            
-            // Check if session has expired
-            if (window.__GAME_SESSION__.expiresAt && Date.now() > window.__GAME_SESSION__.expiresAt) {
-                console.warn('Game session has expired');
-                sessionId = null;
-                authToken = null;
-            }
-            
-            // poolId might be in the session object or URL
-            if (window.__GAME_SESSION__.poolId || window.__GAME_SESSION__.pool_id) {
-                poolId = window.__GAME_SESSION__.poolId || window.__GAME_SESSION__.pool_id;
-            } else {
-                poolId = getUrlParameter('poolId');
-            }
-            
-            // Get timer duration from Flutter (in seconds)
-            if (window.__GAME_SESSION__.timerDuration !== undefined) {
-                gameTimerDuration = parseInt(window.__GAME_SESSION__.timerDuration) || 15;
-            } else if (window.__GAME_SESSION__.timer !== undefined) {
-                gameTimerDuration = parseInt(window.__GAME_SESSION__.timer) || 15;
-            }
-            
-            // Get API server URL from Flutter
-            if (window.__GAME_SESSION__.apiServerUrl) {
-                apiServerUrl = window.__GAME_SESSION__.apiServerUrl;
-            } else if (window.__GAME_SESSION__.apiServer) {
-                apiServerUrl = window.__GAME_SESSION__.apiServer;
-            }
-        } else {
-            // Fallback to URL parameters
-            poolId = getUrlParameter('poolId');
-            sessionId = getUrlParameter('sessionId');
-            authToken = getUrlParameter('authToken');
-            
-            // Get timer from URL parameter if available
-            var urlTimer = getUrlParameter('timer');
-            if (urlTimer) {
-                gameTimerDuration = parseInt(urlTimer) || 15;
-            }
-            
-            // Get API server URL from URL parameter if available
-            var urlApiServer = getUrlParameter('apiServerUrl') || getUrlParameter('apiServer');
-            if (urlApiServer) {
-                apiServerUrl = urlApiServer;
-            }
-        }
-        
-        // Also listen for postMessage if embedded (additional fallback)
-        if (window.parent && window.parent !== window) {
-            window.addEventListener('message', function(event) {
-                if (event.data && event.data.type === 'flutterParams') {
-                    poolId = event.data.poolId || poolId;
-                    sessionId = event.data.sessionId || sessionId;
-                    authToken = event.data.authToken || authToken;
-                    if (event.data.timerDuration) {
-                        gameTimerDuration = parseInt(event.data.timerDuration) || 15;
-                    }
-                    if (event.data.apiServerUrl || event.data.apiServer) {
-                        apiServerUrl = event.data.apiServerUrl || event.data.apiServer;
-                    }
-                }
-            });
-        }
-        
-        // Debug mode: Allow setting session via URL parameter for testing
-        var debugMode = getUrlParameter('debug') === 'true';
-        if (debugMode && !sessionId && !authToken) {
-            // For testing: allow setting via URL parameters when debug=true
-            poolId = getUrlParameter('poolId') || poolId || 'test-pool-123';
-            sessionId = getUrlParameter('sessionId') || sessionId || 'test-session-456';
-            authToken = getUrlParameter('authToken') || authToken || 'test-token-789';
-            var debugApiServer = getUrlParameter('apiServerUrl') || getUrlParameter('apiServer');
-            if (debugApiServer) {
-                apiServerUrl = debugApiServer;
-            }
-            console.log('DEBUG MODE: Using test parameters');
-        }
-        
-        // Update session ready flag
-        if (sessionId && authToken) {
-            sessionReady = true;
-            console.log('Flutter session initialized successfully', {
-                poolId: poolId,
-                sessionId: sessionId,
-                timerDuration: gameTimerDuration,
-                apiServerUrl: apiServerUrl
-            });
-            
-            // Update timer if game hasn't started yet
-            if (!gameStarted) {
-                gameTimer = gameTimerDuration;
-            }
-        } else {
-            sessionReady = false;
-            console.log('Flutter session parameters not found - waiting for session...');
-            console.log('Available window properties:', Object.keys(window).filter(function(k) { return k.indexOf('GAME') !== -1 || k.indexOf('SESSION') !== -1 || k.indexOf('FLUTTER') !== -1; }));
-        }
-    }
-    
-    // Function to check session and update UI
-    function checkSessionAndUpdateUI() {
-        var wasReady = sessionReady;
-        initFlutterParams();
-        
-        // If session just became ready, update UI
-        if (sessionReady && !wasReady) {
-            // Session is now ready, UI will update in render loop
-            console.log('Session is now ready!');
-        }
-        
-        // If session is not ready, keep checking periodically
-        if (!sessionReady) {
-            setTimeout(checkSessionAndUpdateUI, 500);
-        }
-    }
-    
-    // Expose initFlutterParams globally so Flutter can call it manually if needed
-    window.initFlutterParams = initFlutterParams;
-
-    // Send message to Flutter app (for API responses, errors, etc.)
-    function sendMessageToFlutter(type, data) {
-        var message = {
-            type: type,
-            data: data
-        };
-        
-        if (window.parent && window.parent !== window) {
-            // If in iframe, send message to parent
-            window.parent.postMessage(message, '*');
-        } else if (window.flutter_inappwebview) {
-            // If using Flutter InAppWebView
-            window.flutter_inappwebview.callHandler('onMessage', message);
-        } else {
-            console.log('Flutter message:', message);
-        }
-    }
-
-    // Submit score to Flutter backend
-    function submitScoreToFlutter() {
-        // Check if required parameters are available
-        if (!poolId || !sessionId || !authToken) {
-            console.log('Flutter parameters not available. Score not submitted.');
-            // Show back button if no session
-            gameOverMessage = 'GAME OVER';
-            scoreSubmitting = false;
-            scoreSubmissionComplete = true;
-            return;
-        }
-        
-        // Mark that we're submitting
-        scoreSubmitting = true;
-        scoreSubmissionComplete = false;
-        gameOverMessage = 'Submitting score...';
-        
-        // Calculate time taken in seconds
-        // If timer reached 0, time is full timer duration
-        // Otherwise, if game ended early, time is timerDuration - remaining timer
-        var timeTaken = gameTimerDuration; // Default to full timer duration
-        
-        if (gameTimer !== undefined && gameTimer > 0 && gameTimerStartTime !== undefined) {
-            // Game ended early (before timer), calculate time taken
-            var elapsed = (Date.now() - gameTimerStartTime) / 1000;
-            timeTaken = Math.ceil(elapsed);
-        } else if (gameTimer !== undefined && gameTimer <= 0) {
-            // Timer reached 0, full timer duration
-            timeTaken = gameTimerDuration;
-        }
-        
-        // Ensure time is at least 1 second and at most timer duration
-        timeTaken = Math.max(1, Math.min(gameTimerDuration, timeTaken));
-        
-        // Use injected API server URL or default
-        var baseUrl = apiServerUrl || 'https://api.metaninza.net';
-        // Remove trailing slash if present
-        baseUrl = baseUrl.replace(/\/$/, '');
-        var url = baseUrl + '/api/v1/game-pools/' + poolId + '/sessions/' + sessionId + '/submit-score';
-        var data = {
-            score: score, // Your game's score variable
-            time: timeTaken
-        };
-        
-        // Make API request
-        fetch(url, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer ' + authToken
-            },
-            body: JSON.stringify(data)
-        })
-        .then(async response => {
-            // Try to parse response as JSON (works for both success and error)
-            var responseData;
-            try {
-                responseData = await response.json();
-            } catch (e) {
-                // If JSON parsing fails, create error object
-                responseData = {
-                    error: 'Failed to parse response',
-                    message: response.statusText || 'Unknown error',
-                    status: response.status
-                };
-            }
-            
-            if (!response.ok) {
-                // Error - send to Flutter
-                console.error('Error submitting score:', responseData);
-                sendMessageToFlutter('scoreSubmitError', {
-                    status: response.status,
-                    error: responseData
-                });
-                // Mark submission complete and show back button
-                scoreSubmitting = false;
-                scoreSubmissionComplete = true;
-                gameOverMessage = 'GAME OVER';
-                return;
-            }
-            
-            // Success - send to Flutter
-            console.log('Score submitted successfully:', responseData);
-            sendMessageToFlutter('scoreSubmitSuccess', {
-                status: response.status,
-                data: responseData
-            });
-            
-            // Mark submission complete
-            scoreSubmitting = false;
-            scoreSubmissionComplete = true;
-            gameOverMessage = 'GAME OVER';
-        })
-        .catch(error => {
-            // Network error
-            console.error('Error submitting score:', error);
-            var errorData = {
-                error: 'Network error',
-                message: error.message || 'Failed to submit score',
-                status: 0
-            };
-            sendMessageToFlutter('scoreSubmitError', {
-                status: 0,
-                error: errorData
-            });
-            
-            // Mark submission complete and show back button
-            scoreSubmitting = false;
-            scoreSubmissionComplete = true;
-            gameOverMessage = 'GAME OVER';
-        });
-    }
-
-    // Send message to Flutter app to close window
-    function closeFlutterWindow() {
-        if (window.parent && window.parent !== window) {
-            // If in iframe, send message to parent
-            window.parent.postMessage({ type: 'closeGame' }, '*');
-        } else if (window.flutter_inappwebview) {
-            // If using Flutter InAppWebView
-            window.flutter_inappwebview.callHandler('closeGame');
-        } else {
-            // Fallback: try to close window
-            window.close();
-        }
-    }
-
-    // Initialize Flutter parameters on page load
-    initFlutterParams();
-    
-    // Check for session after a short delay
-    setTimeout(function() {
-        checkSessionAndUpdateUI();
-    }, 100);
-    
-    // Also check on window load event
-    $(window).on('load', function() {
-        checkSessionAndUpdateUI();
-    });
-    
-    // Start periodic checking if session not ready
-    if (!sessionReady) {
-        setTimeout(checkSessionAndUpdateUI, 500);
-    }
-    
-    // Re-check on visibility change
-    document.addEventListener('visibilitychange', function() {
-        if (!document.hidden) {
-            checkSessionAndUpdateUI();
-        }
-    });
-    
-    // Also listen for focus events
-    window.addEventListener('focus', function() {
-        checkSessionAndUpdateUI();
-    });
-    
-    // Listen for custom event that Flutter might dispatch
-    window.addEventListener('gameSessionReady', function() {
-        console.log('Game session ready event received, initializing...');
-        checkSessionAndUpdateUI();
-    });
+    // Session integration removed
 
     setInterval(function() {
 
@@ -960,32 +590,25 @@ $(function() {
             c.fillText('COLOR', W / 2, coord(0, 250).y);
             c.fillText('SWITCH', W / 2, coord(0, 200).y);
             
-            // Show loading message or play button based on session ready state
-            if (!sessionReady) {
-                // Show "Setting up your session..." message
-                c.font = '20px Arial';
-                c.fillText('Setting up your session...', W / 2, coord(0, 50).y);
-            } else {
-                // Draw play button only if session is ready
-                var playButtonY = coord(0, 100).y;
-                var playButtonX = W / 2;
-                var playButtonRadius = 40;
-                
-                // Button circle
-                c.fillStyle = '#FFF';
-                c.beginPath();
-                c.arc(playButtonX, playButtonY, playButtonRadius, 0, 2 * Math.PI);
-                c.fill();
-                
-                // Play triangle
-                c.fillStyle = '#000';
-                c.beginPath();
-                c.moveTo(playButtonX - 12, playButtonY - 15);
-                c.lineTo(playButtonX - 12, playButtonY + 15);
-                c.lineTo(playButtonX + 15, playButtonY);
-                c.closePath();
-                c.fill();
-            }
+            // Draw play button
+            var playButtonY = coord(0, 100).y;
+            var playButtonX = W / 2;
+            var playButtonRadius = 40;
+            
+            // Button circle
+            c.fillStyle = '#FFF';
+            c.beginPath();
+            c.arc(playButtonX, playButtonY, playButtonRadius, 0, 2 * Math.PI);
+            c.fill();
+            
+            // Play triangle
+            c.fillStyle = '#000';
+            c.beginPath();
+            c.moveTo(playButtonX - 12, playButtonY - 15);
+            c.lineTo(playButtonX - 12, playButtonY + 15);
+            c.lineTo(playButtonX + 15, playButtonY);
+            c.closePath();
+            c.fill();
         }
 
         // Only generate obstacles when game has started
@@ -1043,26 +666,20 @@ $(function() {
 
                 };
 
-                with(p) {
+                p.spd = Math.max(p.spd + p.acc, -p.spdMax);
 
-                    spd = Math.max(spd + acc, -spdMax);
+                p.y = Math.max(p.y + p.spd, p.yy);
 
-                    y = Math.max(y + spd, yy);
+                if (p.y < camY) {
 
-                    if (y < camY) {
+                    die();
 
-                        die();
-
-                    };
-
-                };
-            } else if (clicked) {
-                // Start the game on first click only if session is ready
-                if (sessionReady) {
-                    gameStarted = true;
-                    gameTimer = gameTimerDuration; // Reset timer to configured duration
-                    gameTimerStartTime = Date.now(); // Track when timer started
                 }
+            } else if (clicked) {
+                // Start the game on first click
+                gameStarted = true;
+                gameTimer = gameTimerDuration; // Reset timer to configured duration
+                gameTimerStartTime = Date.now(); // Track when timer started
             }
             
             // Always draw the player
@@ -1119,31 +736,27 @@ $(function() {
 
             c.fillText('Score: ' + score, W / 2, H / 2 - 20);
 
-            // Only show back button when submission is complete (or if no session)
-            if (scoreSubmissionComplete || (!poolId || !sessionId || !authToken)) {
-                // Back button
-                var backButtonY = H / 2 + 60;
-                var backButtonX = W / 2;
-                var backButtonWidth = 140;
-                var backButtonHeight = 55;
+            // Restart button
+            var restartButtonY = H / 2 + 60;
+            var restartButtonX = W / 2;
+            var restartButtonWidth = 160;
+            var restartButtonHeight = 55;
 
-                // Draw back button with border
-                c.fillStyle = '#FFF';
-                c.fillRect(backButtonX - backButtonWidth / 2, backButtonY - backButtonHeight / 2, backButtonWidth, backButtonHeight);
-                
-                c.strokeStyle = '#000';
-                c.lineWidth = 3;
-                c.strokeRect(backButtonX - backButtonWidth / 2, backButtonY - backButtonHeight / 2, backButtonWidth, backButtonHeight);
+            // Draw restart button with border
+            c.fillStyle = '#FFF';
+            c.fillRect(restartButtonX - restartButtonWidth / 2, restartButtonY - restartButtonHeight / 2, restartButtonWidth, restartButtonHeight);
+            
+            c.strokeStyle = '#000';
+            c.lineWidth = 3;
+            c.strokeRect(restartButtonX - restartButtonWidth / 2, restartButtonY - restartButtonHeight / 2, restartButtonWidth, restartButtonHeight);
 
-                c.fillStyle = '#000';
-                c.font = '28px Arial';
-                c.textAlign = 'center';
-                c.fillText('BACK', backButtonX, backButtonY + 10);
+            c.fillStyle = '#000';
+            c.font = '28px Arial';
+            c.textAlign = 'center';
+            c.fillText('RESTART', restartButtonX, restartButtonY + 10);
 
-                if (clicked) {
-                    // Close Flutter window when back button is clicked
-                    closeFlutterWindow();
-                };
+            if (clicked) {
+                resetGame();
             }
 
         };
